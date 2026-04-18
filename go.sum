@@ -1,0 +1,4 @@
+github.com/gorilla/websocket v1.5.1 h1:gmztn0JnHVt9JZquRuzLw3g7JO/dQJLKR7RnY5FNc7k=
+github.com/gorilla/websocket v1.5.1/go.mod h1:x3kM2Q1D3rQ1wQyBFTVSKG090WDUF6wn5Htm52TBVYM=
+golang.org/x/net v0.17.0 h1:tnT7PORyosLRIGmMGah0pYlEDQyFUJ73GOForaaBInQ=
+golang.org/x/net v0.17.0/go.mod h1:NxSam+9ovI078l5OHyKs2afRH/lJKNRPAsrSc/3Ov+A=

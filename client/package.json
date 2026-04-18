@@ -1,0 +1,10 @@
+{
+  "name": "lightbattle-client",
+  "version": "1.0.0",
+  "description": "LightBattle Engine - Multiplayer Tank Battle Client",
+  "scripts": {
+    "dev": "npx serve .",
+    "build": "echo 'No build step needed — client is vanilla JS in index.html'"
+  },
+  "devDependencies": {}
+}
