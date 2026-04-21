@@ -11,17 +11,16 @@ import (
 	"github.com/lightbattle/engine/server/ecs"
 )
 
-
 var upgrader = websocket.Upgrader{
 	ReadBufferSize:  1024,
 	WriteBufferSize: 1024,
-	CheckOrigin:     func(r *http.Request) bool { return true }, // allow all origins for dev
+	CheckOrigin:     func(r *http.Request) bool { return true },
 }
 
-// Client represents a connected WebSocket player.
 type Client struct {
 	ID       string
 	Name     string
+	TankType string
 	Conn     *websocket.Conn
 	EntityID ecs.EntityID
 	Room     *Room
@@ -29,7 +28,6 @@ type Client struct {
 	mu       sync.Mutex
 }
 
-// NewClient creates a client with a send buffer.
 func NewClient(id string, conn *websocket.Conn) *Client {
 	return &Client{
 		ID:   id,
@@ -38,7 +36,6 @@ func NewClient(id string, conn *websocket.Conn) *Client {
 	}
 }
 
-// Send queues a message to the client.
 func (c *Client) Send(msg Message) {
 	select {
 	case c.send <- msg:
@@ -47,7 +44,6 @@ func (c *Client) Send(msg Message) {
 	}
 }
 
-// WritePump sends queued messages to the WebSocket connection.
 func (c *Client) WritePump() {
 	defer c.Conn.Close()
 	for msg := range c.send {
@@ -67,45 +63,42 @@ func (c *Client) WritePump() {
 	}
 }
 
-// Close shuts down the client.
 func (c *Client) Close() {
 	close(c.send)
 }
 
-// Server manages rooms and WebSocket connections.
 type Server struct {
 	mu       sync.RWMutex
 	rooms    map[string]*Room
 	clientID uint64
 }
 
-// NewServer creates the game server.
 func NewServer() *Server {
 	return &Server{
 		rooms: make(map[string]*Room),
 	}
 }
 
-// FindOrCreateRoom returns a room with available slots, or creates a new one.
-func (s *Server) FindOrCreateRoom() *Room {
+// FindOrCreateRoom finds a room with the requested map, or creates one.
+func (s *Server) FindOrCreateRoom(mapID string) *Room {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 
+	// Try to find a non-full room with the same map.
 	for _, room := range s.rooms {
-		if !room.IsFull() {
+		if room.MapID == mapID && !room.IsFull() {
 			return room
 		}
 	}
 
-	// Create a new room.
+	// Create new room with requested map.
 	id := fmt.Sprintf("room_%d", len(s.rooms)+1)
-	room := NewRoom(id)
+	room := NewRoom(id, mapID)
 	s.rooms[id] = room
-	log.Printf("[Server] Created room: %s", id)
+	log.Printf("[Server] Created room: %s (map=%s)", id, mapID)
 	return room
 }
 
-// GetRooms returns all active rooms.
 func (s *Server) GetRooms() []*Room {
 	s.mu.RLock()
 	defer s.mu.RUnlock()
@@ -116,7 +109,6 @@ func (s *Server) GetRooms() []*Room {
 	return result
 }
 
-// RemoveEmptyRooms cleans up empty rooms.
 func (s *Server) RemoveEmptyRooms() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -128,7 +120,6 @@ func (s *Server) RemoveEmptyRooms() {
 	}
 }
 
-// NextClientID returns a unique client identifier.
 func (s *Server) NextClientID() string {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -136,7 +127,6 @@ func (s *Server) NextClientID() string {
 	return fmt.Sprintf("client_%d", s.clientID)
 }
 
-// HandleWebSocket is the HTTP handler for WebSocket connections.
 func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	conn, err := upgrader.Upgrade(w, r, nil)
 	if err != nil {
@@ -147,10 +137,17 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 	clientID := s.NextClientID()
 	client := NewClient(clientID, conn)
 
-	// Start write pump.
 	go client.WritePump()
 
-	// Read pump — handle incoming messages.
+	// Send game config (available maps and tank types) immediately on connect.
+	client.Send(Message{
+		Type: MsgGameConfig,
+		Payload: GameConfigPayload{
+			Maps:      MapList(),
+			TankTypes: TankTypeList(),
+		},
+	})
+
 	defer func() {
 		if client.Room != nil {
 			client.Room.RemoveClient(client.ID)
@@ -188,7 +185,6 @@ func (s *Server) HandleWebSocket(w http.ResponseWriter, r *http.Request) {
 }
 
 func (s *Server) handleJoin(client *Client, msg Message) {
-	// Parse join payload.
 	payloadBytes, _ := json.Marshal(msg.Payload)
 	var join JoinPayload
 	json.Unmarshal(payloadBytes, &join)
@@ -196,17 +192,21 @@ func (s *Server) handleJoin(client *Client, msg Message) {
 	if join.Name == "" {
 		join.Name = "Player"
 	}
+	if join.MapID == "" {
+		join.MapID = "classic"
+	}
+	if join.TankType == "" {
+		join.TankType = "standard"
+	}
 
-	// Find a room.
-	room := s.FindOrCreateRoom()
-	tank, err := room.AddClient(client, join.Name)
+	room := s.FindOrCreateRoom(join.MapID)
+	tank, err := room.AddClient(client, join.Name, join.TankType)
 	if err != nil {
 		log.Printf("[Server] join error: %v", err)
 		return
 	}
 	client.Room = room
 
-	// Send welcome.
 	client.Send(Message{
 		Type: MsgWelcome,
 		Payload: WelcomePayload{
@@ -214,10 +214,11 @@ func (s *Server) handleJoin(client *Client, msg Message) {
 			EntityID: uint64(tank.ID),
 			MapW:     1200,
 			MapH:     800,
+			MapID:    room.MapID,
+			TankType: join.TankType,
 		},
 	})
 
-	// Notify others.
 	room.Broadcast(Message{
 		Type:    MsgPlayerJoin,
 		Payload: map[string]string{"client_id": client.ID, "name": join.Name},

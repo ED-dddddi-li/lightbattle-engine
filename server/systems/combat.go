@@ -83,17 +83,26 @@ func (s *CombatSystem) Update(world *ecs.World, dt float64) {
 			continue
 		}
 
-		// Apply damage (10 per bullet hit).
-		health.TakeDamage(10)
+		// Apply damage from bullet's weapon stats.
+		dmg := 10
+		if d, ok := bulletEntity.GetMeta("damage"); ok {
+			dmg = d.(int)
+		}
+		health.TakeDamage(dmg)
 
 		// Destroy the bullet.
 		bulletEntity.Alive = false
 
-		// If target died, emit kill event.
+		// If target died, emit kill event with owner info.
 		if health.Dead {
+			ownerID := ecs.EntityID(0)
+			if oid, ok := bulletEntity.GetMeta("owner_id"); ok {
+				ownerID = oid.(ecs.EntityID)
+			}
 			world.EmitEvent("kill", map[string]interface{}{
 				"bullet":  bulletID,
 				"target":  targetID,
+				"killer":  ownerID,
 			})
 		}
 	}
@@ -138,4 +147,8 @@ func spawnBullet(world *ecs.World, ownerID ecs.EntityID, ownerT *components.Tran
 	world.Attach(bullet.ID, components.NewCollider(
 		components.ColliderTrigger, "bullet", 8, 8,
 	))
+
+	// Tag bullet with owner and damage so kill events can attribute correctly.
+	bullet.SetMeta("owner_id", ownerID)
+	bullet.SetMeta("damage", weapon.Damage)
 }

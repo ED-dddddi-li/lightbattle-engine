@@ -2,7 +2,6 @@ package network
 
 import "github.com/lightbattle/engine/server/ecs"
 
-// MessageType identifies the kind of network message.
 type MessageType string
 
 const (
@@ -12,23 +11,25 @@ const (
 	MsgLeave MessageType = "leave"
 
 	// Server -> Client
-	MsgWelcome   MessageType = "welcome"
-	MsgSnapshot  MessageType = "snapshot"
+	MsgWelcome     MessageType = "welcome"
+	MsgSnapshot    MessageType = "snapshot"
 	MsgPlayerJoin  MessageType = "player_join"
 	MsgPlayerLeave MessageType = "player_leave"
-	MsgKillFeed  MessageType = "kill_feed"
+	MsgKillFeed    MessageType = "kill_feed"
+	MsgGameConfig  MessageType = "game_config" // sent before welcome: maps + tank types
 )
 
-// Message is the wire format for all WebSocket communication.
 type Message struct {
-	Type    MessageType    `json:"type"`
-	Payload interface{}    `json:"payload"`
+	Type    MessageType `json:"type"`
+	Payload interface{} `json:"payload"`
 }
 
-// --- Client -> Server Payloads ---
+// --- Client -> Server ---
 
 type JoinPayload struct {
-	Name string `json:"name"`
+	Name     string `json:"name"`
+	MapID    string `json:"map_id"`
+	TankType string `json:"tank_type"`
 }
 
 type InputPayload struct {
@@ -39,20 +40,27 @@ type InputPayload struct {
 	Seq      uint32  `json:"seq"`
 }
 
-// --- Server -> Client Payloads ---
+// --- Server -> Client ---
+
+type GameConfigPayload struct {
+	Maps      []map[string]string `json:"maps"`
+	TankTypes []TankTypeDef       `json:"tank_types"`
+}
 
 type WelcomePayload struct {
-	ClientID string `json:"client_id"`
-	EntityID uint64 `json:"entity_id"`
+	ClientID string  `json:"client_id"`
+	EntityID uint64  `json:"entity_id"`
 	MapW     float64 `json:"map_w"`
 	MapH     float64 `json:"map_h"`
+	MapID    string  `json:"map_id"`
+	TankType string  `json:"tank_type"`
 }
 
 type SnapshotPayload struct {
-	Tick     uint64          `json:"tick"`
-	Players []PlayerState   `json:"players"`
-	Bullets []BulletState   `json:"bullets"`
-	Walls   []WallState     `json:"walls"`
+	Tick    uint64        `json:"tick"`
+	Players []PlayerState `json:"players"`
+	Bullets []BulletState `json:"bullets"`
+	Walls   []WallState   `json:"walls"`
 }
 
 type PlayerState struct {
@@ -68,6 +76,8 @@ type PlayerState struct {
 	Score    int     `json:"score"`
 	Kills    int     `json:"kills"`
 	Deaths   int     `json:"deaths"`
+	TankType string  `json:"tank_type"`
+	Size     float64 `json:"size"`
 }
 
 type BulletState struct {
